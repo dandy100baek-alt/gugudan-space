@@ -159,7 +159,7 @@ const today=()=>fmt(new Date());
 const dayOff=(s,k)=>{const [y,m,d]=s.split('-').map(Number);return fmt(new Date(y,m-1,d+k))};
 
 /* ---------- 저장 ---------- */
-const fresh=()=>({v:1,cur:0,cleared:[],stars:0,streak:0,best:0,lastDay:'',days:{},facts:{},sound:true,voice:true,upd:0});
+const fresh=()=>({v:1,cur:0,cleared:[],stars:0,streak:0,best:0,lastDay:'',days:{},facts:{},sound:true,voice:true,music:true,upd:0});
 let P=fresh();
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.v===1)P=Object.assign(fresh(),s)}catch(e){}
 let docRef=null,saving=false,pend=false;
@@ -195,10 +195,80 @@ async function initDb(){
 
 /* ---------- 소리 / 목소리 / AI ---------- */
 let AC=null;
+/* ---------- 배경음악 (앱 안에서 직접 연주) ---------- */
+const NT={C:0,'C#':1,D:2,'D#':3,E:4,F:5,'F#':6,G:7,'G#':8,A:9,'A#':10,B:11};
+const midi=s=>{const m=/^([A-G]#?)(\d)$/.exec(s);return 12*(+m[2]+1)+NT[m[1]]};
+const hz=n=>440*Math.pow(2,(n-69)/12);
+function seq(str){const t=str.replace(/\|/g,' ').trim().split(/\s+/),ev={};let last=null;t.forEach((x,i)=>{if(x==='-'){if(last)last.len++}else if(x==='.')last=null;else{last={n:midi(x),len:1};ev[i]=last}});return {ev,len:t.length}}
+const TR={
+  home:{bpm:92,wave:'triangle',bass:'half',hat:0,ch:['C','G','C','F','C','Am','Dm','C'],
+    mel:seq('E5 - G5 - A5 - G5 E5 | D5 - - - C5 - D5 - | E5 - G5 - C6 - A5 G5 | A5 - - - - - . . | G5 - E5 - D5 - C5 D5 | E5 - - - G5 - E5 - | D5 - C5 - A4 - C5 D5 | C5 - - - - - . .')},
+  play:{bpm:116,wave:'square',bass:'bounce',hat:1,ch:['C','G','C','Am','C','F','G','C'],
+    mel:seq('C5 E5 G5 E5 A5 G5 E5 - | D5 E5 D5 C5 D5 - - . | E5 G5 A5 G5 C6 A5 G5 - | A5 G5 E5 D5 E5 - - . | C5 E5 G5 E5 A5 G5 E5 G5 | A5 - C6 - A5 G5 E5 - | D5 E5 G5 E5 D5 C5 D5 - | C5 - - - . . . .')},
+  boss:{bpm:138,wave:'sawtooth',bass:'drive',hat:2,ch:['Am','Em','Am','G','Am','F','E','E'],
+    mel:seq('A4 - C5 - E5 - C5 - | B4 - D5 - E5 - D5 B4 | A4 - C5 - E5 - A5 - | G5 - E5 - D5 - B4 - | A4 C5 E5 C5 A4 C5 E5 G5 | F5 - E5 - D5 - C5 - | B4 D5 E5 D5 B4 D5 E5 G#5 | A5 - - - E5 - - -')}
+};
+const MV=0.3,WV={triangle:.16,square:.05,sawtooth:.045};
+const mus={track:null,step:0,next:0,timer:null,bus:null};
+let noiseBuf=null,unlocked=false;
+function ensureAC(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume()}catch(e){}return AC}
+function bus(){if(!mus.bus){const g=AC.createGain(),f=AC.createBiquadFilter();g.gain.value=0.0001;f.type='lowpass';f.frequency.value=2400;g.connect(f);f.connect(AC.destination);mus.bus=g}return mus.bus}
+function tone(f,t,d,type,v){const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(v,t+0.015);g.gain.exponentialRampToValueAtTime(v*0.6,t+Math.min(0.12,d*0.5));g.gain.exponentialRampToValueAtTime(0.0001,t+d);o.connect(g);g.connect(bus());o.start(t);o.stop(t+d+0.02)}
+function hat(t,v){if(!noiseBuf){noiseBuf=AC.createBuffer(1,Math.floor(AC.sampleRate*0.05),AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();s.buffer=noiseBuf;f.type='highpass';f.frequency.value=7000;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(0.0001,t+0.045);s.connect(f);f.connect(g);g.connect(bus());s.start(t);s.stop(t+0.05)}
+function chordOf(c){const r=NT[c.replace('m','')],mi=c.endsWith('m');return [r,r+(mi?3:4),r+7]}
+function playStep(tr,i,t,e){
+  const b=i%8,ch=chordOf(tr.ch[Math.floor(i/8)%tr.ch.length]),root=36+ch[0],m=tr.mel.ev[i];
+  if(m)tone(hz(m.n),t,m.len*e*0.95,tr.wave,WV[tr.wave]);
+  if(tr.bass==='half'){if(b===0)tone(hz(root),t,e*3.6,'sine',.22);if(b===4)tone(hz(root+7),t,e*3.6,'sine',.18)}
+  else if(tr.bass==='bounce'){if(b%2===0)tone(hz(b%4===0?root:root+12),t,e*0.9,'triangle',.2)}
+  else tone(hz(b%2?root+12:root),t,e*0.8,'triangle',.18);
+  if(b===0)ch.forEach(n=>tone(hz(60+n),t,e*7.5,'sine',.035));
+  if(tr.hat===1&&b%2===1)hat(t,.05);
+  if(tr.hat===2)hat(t,b%2?.06:.03);
+}
+function tick(){
+  if(!AC||!mus.track)return;
+  const tr=TR[mus.track],e=60/tr.bpm/2;
+  if(mus.next<AC.currentTime)mus.next=AC.currentTime+0.05;
+  while(mus.next<AC.currentTime+0.15){playStep(tr,mus.step,mus.next,e);mus.next+=e;mus.step=(mus.step+1)%tr.mel.len}
+}
+function ramp(to,at,dur){const g=bus().gain,now=AC.currentTime;g.cancelScheduledValues(now);g.setValueAtTime(Math.max(g.value,0.0001),now);g.exponentialRampToValueAtTime(Math.max(to,0.0001),now+(at||0)+dur)}
+function setTrack(name){
+  if(!AC)return;
+  if(mus.track===name&&mus.timer)return;
+  ramp(0.0001,0,0.25);
+  const now=AC.currentTime;
+  bus().gain.exponentialRampToValueAtTime(MV,now+0.9);
+  mus.track=name;mus.step=0;mus.next=now+0.3;
+  if(!mus.timer)mus.timer=setInterval(tick,30);
+}
+function stopMusic(){if(mus.timer)clearInterval(mus.timer);mus.timer=null;mus.track=null;if(AC&&mus.bus)ramp(0.0001,0,0.3)}
+function syncMusic(){
+  if(!P.music){if(mus.timer)stopMusic();return}
+  if(!AC||AC.state!=='running')return;
+  const boss=view==='play'&&S&&((S.steps[S.step].k==='boss'&&!S.inter)||(S.inter&&S.inter.m==='boss'));
+  setTrack(boss?'boss':view==='play'&&S?'play':'home');
+}
+function duck(n){
+  if(!AC||!mus.bus||!mus.track)return;
+  const s=Math.min(9,0.9+n*0.13),g=mus.bus.gain,now=AC.currentTime;
+  ramp(MV*0.12,0,0.2);g.setValueAtTime(MV*0.12,now+s);g.exponentialRampToValueAtTime(MV,now+s+0.6);
+}
+function unlock(){
+  const ac=ensureAC();if(!ac)return;
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+  if(!unlocked){unlocked=true;try{const b=ac.createBuffer(1,1,22050),s=ac.createBufferSource();s.buffer=b;s.connect(ac.destination);s.start(0)}catch(e){}}
+  Promise.resolve(ac.resume&&ac.resume()).then(syncMusic).catch(()=>{});
+}
+document.addEventListener('pointerdown',unlock,true);
+document.addEventListener('keydown',unlock,true);
+document.addEventListener('visibilitychange',()=>{if(!AC)return;if(document.hidden)AC.suspend().catch(()=>{});else if(unlocked)AC.resume().then(syncMusic).catch(()=>{})});
+const noteIco=on=>`<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M9 18V5l11-2v13" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.8" fill="currentColor"/><circle cx="17.5" cy="16" r="2.8" fill="currentColor"/>${on?'':'<path d="M3 3l18 18" stroke="#ff6b6b" stroke-width="2.6" stroke-linecap="round"/>'}</svg>`;
+const musBtn=()=>`<button class="ib" data-act="music" aria-label="배경음악 ${P.music?'끄기':'켜기'}">${noteIco(P.music)}</button>`;
 function beep(type){
   if(!P.sound)return;
   try{
-    AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    if(!ensureAC())return;
     const notes={ok:[660,880,1320],bad:[310,230],win:[523,659,784,1047,1319],tap:[520]}[type]||[440];
     notes.forEach((f,i)=>{const o=AC.createOscillator(),g=AC.createGain();o.type=type==='bad'?'triangle':'sine';o.frequency.value=f;const t=AC.currentTime+i*0.09;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(type==='tap'?0.08:0.25,t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t+0.25);o.connect(g).connect(AC.destination);o.start(t);o.stop(t+0.3)});
   }catch(e){}
@@ -207,6 +277,7 @@ let TTS=null,AI=null;
 function webSay(t){try{const s=window.speechSynthesis;if(!s)return;s.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';u.rate=0.95;s.speak(u)}catch(e){}}
 function say(text){
   if(!P.voice||!text)return;
+  duck(text.length);
   if(TTS){TTS.speak(text,{language:'ko',voice:'airy'}).catch(e=>{if(e&&e.code==='not_granted'){TTS=null;webSay(text)}});return}
   webSay(text);
 }
@@ -463,7 +534,7 @@ function homeV(){
   const week=range(-6,0).map(k=>{const d=dayOff(t,k),[y,m,dd]=d.split('-').map(Number),w=new Date(y,m-1,dd).getDay();return `<div class="${k===0?'td':''}"><b class="${P.days[d]?'on':''}">${P.days[d]?star(24,'#2b2100'):''}</b>${k===0?'오늘':WK[w]}</div>`}).join('');
   const learned=P.cleared.filter(x=>x!==T).length;
   const mis=[[COL[2],'준비 운동',learned?'복습 5문제':'몸 풀기 3문제'],[COL[T],`${T}단 계단 오르기`,'그림과 함께 9계단'],[COL[4],'연습 비행','섞어서 10문제'],['#ff8a3d','괴물 대결','2번까지 틀려도 승리']];
-  return `<header class="top"><h1>구구단 우주 탐험</h1>${chips()}<button class="ib" data-act="book">스티커북</button><button class="ib" data-act="parent">보호자</button></header>
+  return `<header class="top"><h1>구구단 우주 탐험</h1>${chips()}${musBtn()}<button class="ib" data-act="book">스티커북</button><button class="ib" data-act="parent">보호자</button></header>
 <main class="home">
 <section class="map">${mapSvg()}</section>
 <section class="panel">
@@ -495,7 +566,7 @@ ${S.ai?`<p class="msg">${esc(S.ai)}</p>`:''}${S.tries>0&&AI&&!S.ok&&!S.ai?'<butt
   let ov='';
   if(S.inter)ov=`<div class="ov"><div class="card">${S.inter.m==='boss'?monster():bot(120,S.inter.m)}<h2>${esc(S.inter.t)}</h2><p>${esc(S.inter.p)}</p><button class="btn" data-act="cont">좋아, 가자!</button></div></div>`;
   if(S.modal)ov=`<div class="ov"><div class="card">${bot(110,'think')}<h2>여기서 그만할까?</h2><p>모은 별은 저장돼. 오늘 미션은 다음에 처음부터 다시 해야 해.</p><div class="go" style="width:100%"><button class="btn" data-act="closeModal">계속할래</button><button class="btn alt" data-act="quit">그만하기</button></div></div></div>`;
-  return `<header class="top"><button class="ib" data-act="exit">그만</button><div class="sps">${pills}</div><span class="chip">${star(26)} +${S.earned}</span></header>
+  return `<header class="top"><button class="ib" data-act="exit">그만</button><div class="sps">${pills}</div>${musBtn()}<span class="chip">${star(26)} +${S.earned}</span></header>
 <main class="play"><section class="stage">${stage}</section>${pad}</main>${ov}`;
 }
 function doneV(){
@@ -550,7 +621,7 @@ function parentV(){
 <section class="box"><h3>구구단 숙련 지도</h3><p class="note">칸 색: 초록은 잘 아는 문제, 노랑은 연습 중, 빨강은 자주 틀리는 문제, 회색은 아직 안 푼 문제예요.</p>
 <div class="hm">${range(1,9).map(a=>`<div class="hr"><b>${a}단</b>${range(1,9).map(b=>{const f=P.facts[a+'x'+b];const c=!f?'u':f.b>=4?'g':f.b>=2?'y':'r';return `<span class="${c}" title="${a}×${b}">${a*b}</span>`}).join('')}</div>`).join('')}</div></section>
 <div class="cols">
-<section class="box"><h3>설정</h3><div class="opts"><button class="ib ${P.sound?'on':''}" data-act="tog" data-v="sound">효과음 ${P.sound?'켜짐':'꺼짐'}</button><button class="ib ${P.voice?'on':''}" data-act="tog" data-v="voice">문제 읽어 주기 ${P.voice?'켜짐':'꺼짐'}</button></div>
+<section class="box"><h3>설정</h3><div class="opts"><button class="ib ${P.sound?'on':''}" data-act="tog" data-v="sound">효과음 ${P.sound?'켜짐':'꺼짐'}</button><button class="ib ${P.voice?'on':''}" data-act="tog" data-v="voice">문제 읽어 주기 ${P.voice?'켜짐':'꺼짐'}</button><button class="ib ${P.music?'on':''}" data-act="music">배경음악 ${P.music?'켜짐':'꺼짐'}</button></div>
 <p class="note">진행 기록은 이 기기의 브라우저에 저장돼요. 브라우저 데이터를 지우면 기록도 지워져요. 문제 읽기는 기기의 음성으로 해요.</p></section>
 <section class="box"><h3>시작 단 고르기</h3><p class="note">이미 아는 단은 건너뛸 수 있어요. 고른 단 앞의 단은 통과한 것으로 표시돼요.</p>
 <div class="opts">${ORDER.map((T,i)=>`<button class="ib ${P.cur===i?'on':''}" data-act="jump" data-v="${i}">${T}단</button>`).join('')}</div>
@@ -561,6 +632,7 @@ ${modal==='reset'?`<div class="ov"><div class="card"><h2>기록을 모두 지울
 }
 function render(){
   app.innerHTML=view==='play'&&S?playV():view==='done'&&R?doneV():view==='book'?bookV():view==='parent'?parentV():homeV();
+  syncMusic();
 }
 
 /* ---------- 동작 ---------- */
@@ -613,6 +685,7 @@ const ACT={
     render();
   },
   tog(v){P[v]=!P[v];save();render()},
+  music(){P.music=!P.music;save();if(!P.music)stopMusic();else unlock();render()},
   jump(v){const i=+v;P.cur=i;P.cleared=[...new Set([...P.cleared.filter(t=>ORDER.indexOf(t)<i),...ORDER.slice(0,i)])];save();render()},
   reset(){modal='reset';render()},
   doReset(){const s=P.sound,vv=P.voice;P=fresh();P.sound=s;P.voice=vv;save();modal=null;render()}
