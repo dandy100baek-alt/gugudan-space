@@ -50,7 +50,7 @@ h1,h2,h3,p{margin:0;font-weight:400}
 .go .btn{flex:1}
 .note{color:var(--dim);font-size:17px}
 .play{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);grid-template-rows:minmax(0,1fr);gap:clamp(12px,2vw,20px);padding-bottom:clamp(10px,1.6vh,18px)}
-.stage{background:var(--bg2);border-radius:32px;padding:clamp(10px,1.6vh,24px);display:flex;flex-direction:column;gap:clamp(5px,1.1vh,14px);min-height:0;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.stage{background:var(--bg2);border-radius:32px;padding:clamp(10px,1.6vh,24px);display:flex;flex-direction:column;gap:clamp(5px,1.1vh,14px);min-height:0;align-items:center;justify-content:center;justify-content:safe center;position:relative;overflow-x:hidden;overflow-y:auto}
 .stage .talk{width:100%}
 .prob{font-size:clamp(42px,min(8.5vw,9vh),100px);display:flex;align-items:center;gap:.22em;line-height:1}
 .ans{min-width:1.7em;text-align:center;background:#fff;color:#1b1640;border-radius:22px;padding:.06em .18em}
@@ -131,9 +131,29 @@ h1,h2,h3,p{margin:0;font-weight:400}
  .play{grid-template-rows:minmax(0,1fr) auto}
  .mis{grid-template-columns:repeat(2,minmax(0,1fr))}
  .mis li span{display:none}
+ .pad{gap:10px}
+ .stage{gap:4px}
+ .stage .talk svg{width:52px}
+ .pad button{min-height:clamp(50px,7vh,80px)}
+ .pad.ch button{min-height:clamp(64px,10vh,120px)}
  .story{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-height:860px){.note{display:none}}
+@media (orientation:portrait) and (max-height:1050px){.lad{display:none}}
+.row.on .pill{background:#ffd84d44;box-shadow:0 0 0 2px var(--sun)}
+.grp.cnting .row:not(.on){opacity:.35}
+.help{grid-column:1/-1;display:flex;gap:10px;flex-wrap:wrap}
+.help .btn{flex:1;font-size:clamp(18px,2.4vh,22px);min-height:52px}
+.ov .card.exp{max-width:980px;max-height:calc(100% - 10px);overflow:auto;gap:12px;padding:clamp(14px,2.5vh,28px)}
+.exg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:18px;width:100%;align-items:center;text-align:left}
+.exl{display:flex;flex-direction:column;align-items:center;gap:8px}
+.ov .exm{font-size:22px;color:var(--ink)}.exm b{color:var(--sun);font-weight:400}
+.exr{display:flex;flex-direction:column;gap:10px}
+.tip{display:flex;gap:10px;align-items:flex-start;background:#ffffff10;border-radius:16px;padding:10px 14px}
+.tip i{flex:none;width:30px;height:30px;border-radius:50%;background:var(--sun);color:#2b2100;display:grid;place-items:center;font-style:normal}
+.ov .tip p{font-size:clamp(17px,2.5vh,21px);color:var(--ink);text-align:left}
+.tip.ch{background:#5ee6c422}.tip.ch b{font-size:26px;color:var(--mint);font-weight:400}
+.ov .ans2{font-size:clamp(28px,4.5vh,40px);color:var(--ink)}.ans2 b{color:var(--sun);font-weight:400}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -262,10 +282,10 @@ function syncMusic(){
   const boss=view==='play'&&S&&((S.steps[S.step].k==='boss'&&!S.inter)||(S.inter&&S.inter.m==='boss'));
   setTrack(boss?'boss':view==='play'&&S?'play':'home');
 }
-function duck(n,q){
+function duck(sec){
   if(!AC||!mus.bus||!mus.track)return;
-  const now=AC.currentTime,end=(q?Math.max(now,mus.du||0):now)+Math.min(9,0.9+n*0.14),g=mus.bus.gain;
-  mus.du=end;ramp(MV*0.12,0,0.2);g.setValueAtTime(MV*0.12,end);g.exponentialRampToValueAtTime(MV,end+0.6);
+  const now=AC.currentTime,end=now+Math.min(12,sec),g=mus.bus.gain;
+  ramp(MV*0.15,0,0.15);g.setValueAtTime(MV*0.15,end);g.exponentialRampToValueAtTime(MV,end+0.5);
 }
 function unlock(ev){
   const ac=ensureAC();if(!ac)return;
@@ -288,21 +308,69 @@ function beep(type){
   }catch(e){}
 }
 let TTS=null,AI=null;
-let koVoice=null;
-function webSay(t,o){try{const s=window.speechSynthesis;if(!s)return;if(!o.queue)s.cancel();if(!koVoice)koVoice=(s.getVoices()||[]).find(v=>/^ko/i.test(v.lang))||null;const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';if(koVoice)u.voice=koVoice;u.rate=o.mon?0.9:0.97;u.pitch=o.mon?0.5:1.15;s.speak(u)}catch(e){}}
+/* ---------- 목소리: 미리 만든 음성 파일 우선, 없으면 기기 음성 ---------- */
+let koVoice=null,CLIPS=null;const clipBuf=new Map();
+const hsh=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h*33)^s.charCodeAt(i))>>>0;return h.toString(36)};
+try{fetch('voice/index.json').then(r=>r.ok?r.json():null).then(j=>{if(Array.isArray(j))CLIPS=new Set(j)}).catch(()=>{})}catch(e){}
+function clip(t){
+  const k=hsh(t);if(!CLIPS||!CLIPS.has(k)||!AC)return null;
+  if(!clipBuf.has(k))clipBuf.set(k,fetch('voice/'+k+'.m4a').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>new Promise((res,rej)=>AC.decodeAudioData(b,res,rej))).catch(()=>{clipBuf.delete(k);return null}));
+  return clipBuf.get(k);
+}
+function preload(list){list.forEach(t=>{try{if(t)clip(t)}catch(e){}})}
+const VQ={q:[],busy:false,tok:0,src:null,done:null};
+function stopVoice(){
+  VQ.tok++;VQ.q=[];
+  try{if(VQ.src){VQ.src.onended=null;VQ.src.stop()}}catch(e){}
+  VQ.src=null;if(VQ.done){const d=VQ.done;VQ.done=null;d()}
+  try{window.speechSynthesis&&window.speechSynthesis.cancel()}catch(e){}
+  try{if(TTS&&TTS.stop)TTS.stop()}catch(e){}
+}
 function say(text,o){
   o=o||{};
   if(!P.voice||!text)return;
-  duck(text.length,o.queue);
-  if(TTS){const line={text,language:'ko',voice:o.mon?'rounded':'airy'};(o.queue&&TTS.add?TTS.add([line]):TTS.speak(text,line)).catch(e=>{if(e&&e.code==='not_granted'){TTS=null;webSay(text,o)}});return}
-  webSay(text,o);
+  const parts=(Array.isArray(text)?text:[text]).filter(Boolean);
+  if(!o.queue)stopVoice();
+  parts.forEach(t=>VQ.q.push({t:String(t),mon:!!o.mon,tok:VQ.tok}));
+  if(!VQ.busy)runVoice();
+}
+async function runVoice(){
+  VQ.busy=true;
+  while(VQ.q.length){const it=VQ.q.shift();try{await speakOne(it)}catch(e){}}
+  VQ.busy=false;
+}
+async function speakOne(it){
+  if(it.tok!==VQ.tok)return;
+  const p=clip(it.t),buf=p?await p:null;
+  if(it.tok!==VQ.tok)return;
+  if(buf){
+    const rate=it.mon?0.88:1;
+    duck(buf.duration/rate+0.2);
+    await new Promise(res=>{try{const s=AC.createBufferSource(),g=AC.createGain();s.buffer=buf;s.playbackRate.value=rate;g.gain.value=1.5;s.connect(g);g.connect(AC.destination);VQ.src=s;VQ.done=res;s.onended=()=>{if(VQ.src===s){VQ.src=null;VQ.done=null}res()};s.start()}catch(e){res()}});
+    return;
+  }
+  duck(0.9+it.t.length*0.14);
+  if(TTS){try{await TTS.speak(it.t,{language:'ko',voice:it.mon?'rounded':'airy'})}catch(e){if(e&&e.code==='not_granted')TTS=null}return}
+  await webSpeak(it);
+}
+function webSpeak(it){
+  return new Promise(res=>{
+    try{
+      const s=window.speechSynthesis;if(!s)return res();
+      if(!koVoice)koVoice=(s.getVoices()||[]).find(v=>/^ko/i.test(v.lang))||null;
+      const u=new SpeechSynthesisUtterance(it.t);u.lang='ko-KR';if(koVoice)u.voice=koVoice;u.rate=it.mon?0.9:0.97;u.pitch=it.mon?0.5:1.15;
+      let fin=false;const end=()=>{if(!fin){fin=true;if(VQ.done===end)VQ.done=null;res()}};
+      u.onend=end;u.onerror=end;VQ.done=end;setTimeout(end,1500+it.t.length*250);
+      s.cancel();setTimeout(()=>{if(!fin)s.speak(u)},60);
+    }catch(e){res()}
+  });
 }
 function greet(){
   const h=new Date().getHours(),t=today(),hi=h<12?'좋은 아침!':h<18?'안녕!':'안녕, 저녁에도 왔구나!';
-  if(P.days[t])return hi+' 오늘 미션은 벌써 끝냈어. 보너스 연습도 할 수 있어!';
-  if(P.streak>0&&P.lastDay===dayOff(t,-1))return `${hi} 벌써 ${P.streak}일 연속 탐험이야! 오늘도 ${curT()}단 행성으로 가 볼까?`;
-  if(!Object.keys(P.days).length)return `${hi} 나는 구구봇이야. 외계인 친구들을 구하러 우주로 떠나자! 출발 버튼을 눌러 줘.`;
-  return `${hi} 오늘은 ${curT()}단 행성에 갈 차례야. 출발 버튼을 눌러 줘!`;
+  if(P.days[t])return [hi,'오늘 미션은 벌써 끝냈어. 보너스 연습도 할 수 있어!'];
+  if(P.streak>0&&P.lastDay===dayOff(t,-1))return [hi,`벌써 ${P.streak}일 연속 탐험이야!`,`오늘도 ${curT()}단 행성으로 가 볼까?`];
+  if(!Object.keys(P.days).length)return [hi,'나는 구구봇이야. 외계인 친구들을 구하러 우주로 떠나자! 출발 버튼을 눌러 줘.'];
+  return [hi,`오늘은 ${curT()}단 행성에 갈 차례야. 출발 버튼을 눌러 줘!`];
 }
 async function ask(prompt){
   if(!AI)return null;
@@ -402,12 +470,21 @@ ${bg}
 ${doneLine?`<path d="${doneLine}" fill="none" stroke="#ffd84d" stroke-width="6" stroke-linecap="round" opacity=".8"/>`:''}
 ${pl}${rocket}</svg>`;
 }
-function groups(a,b,showLast){
-  let h='<div class="grp" aria-label="'+a+'씩 '+b+'묶음">';
+function groups(a,b,showLast,cnt){
+  cnt=cnt||0;
+  let h='<div class="grp'+(cnt?' cnting':'')+'" aria-label="'+a+'씩 '+b+'묶음">';
   for(let r=1;r<=b;r++){
-    h+=`<div class="row"><div class="pill">${'<i style="background:'+COL[a]+'"></i>'.repeat(a)}</div><b>${r<b||showLast?a*r:'?'}</b></div>`;
+    const on=cnt>=r,lab=showLast||on||(!cnt&&r<b)?a*r:(r===b?'?':'');
+    h+=`<div class="row${on?' on':''}"><div class="pill">${('<i style="background:'+COL[a]+'"></i>').repeat(a)}</div><b>${lab}</b></div>`;
   }
   return h+'</div>';
+}
+function expV(){
+  const {a,b}=cur(),p=a*b,boss=S.steps[S.step].k==='boss';
+  return `<div class="ov"><div class="card exp"><h2>${a} × ${b}는 이렇게 생각해!</h2>
+<div class="exg"><div class="exl"><p class="exm">${a}개씩 <b>${b}묶음</b>이야</p>${groups(a,b,true,S.cnt)}</div>
+<div class="exr">${tips(a,b).map((t,i)=>`<div class="tip"><i>${i+1}</i><p>${esc(t.d)}</p></div>`).join('')}<div class="tip ch"><p>구구단 노래<br><b>${chant(a,b)}</b></p></div><p class="ans2">${a} × ${b} = <b>${p}</b></p></div></div>
+<div class="go"><button class="btn alt sm" data-act="count">같이 세어 보기</button><button class="btn alt sm" data-act="readExp">다시 듣기</button><button class="btn sm" data-act="closeExp">이제 내가 ${boss?'골라':'풀어'} 볼게!</button></div></div></div>`;
 }
 
 /* ---------- 학습 엔진 ---------- */
@@ -434,6 +511,67 @@ function choicesFor(a,b){
   return shuffle([...s]);
 }
 
+/* ---------- 틀렸을 때 가르치기 ---------- */
+const NA=['','한','두','세','네','다섯','여섯','일곱','여덟','아홉'];
+const jo=n=>n%10===0?'은':JOSA[n%10];
+const ul=n=>({1:'을',2:'를',3:'을',4:'를',5:'를',6:'을',7:'을',8:'을',9:'를'})[n%10]||'을';
+const MIS={
+  add:'앗, 더하기를 했구나! 곱하기는 같은 수를 여러 번 더하는 거야.',
+  near:'아깝다! 딱 한 묶음 차이야. 묶음 수를 다시 세어 봐.',
+  swap:'숫자 두 개의 자리가 바뀐 것 같아!',
+  close:'거의 다 왔어! 조금만 다시 세어 봐.',
+  other:'괜찮아! 그림을 보면서 같이 생각해 보자.'
+};
+function misType(a,b,v){
+  const p=a*b;
+  if(v===a+b)return 'add';
+  if(v===a*(b-1)||v===a*(b+1)||v===(a-1)*b||v===(a+1)*b)return 'near';
+  if(p>=10&&v>=10&&String(v)===String(p).split('').reverse().join(''))return 'swap';
+  if(Math.abs(v-p)<=2)return 'close';
+  return 'other';
+}
+function hintV(a,b){return b>1?[`${ko(a)}씩 ${NA[b]} 번 뛰어 세어 봐.`,range(1,b-1).map(k=>ko(a*k)).join(', ')+', 그다음은?']:['일을 곱하면 그 수 그대로야.']}
+function hintD(a,b){return b>1?`${a}씩 ${b}번 뛰어 세어 봐: ${range(1,b-1).map(k=>a*k).join(', ')}, 그다음은?`:`1을 곱하면 그 수 그대로야.`}
+function tips(a,b){
+  const p=a*b,t=[];
+  if(a===1||b===1)t.push({d:`1을 곱하면 그 수 그대로야! ${a} × ${b} = ${p}`,v:'일을 곱하면 그 수 그대로야.'});
+  else if(a===2||b===2){const n=a===2?b:a;t.push({d:`2를 곱하는 건 같은 수를 두 번 더하는 거야. ${n} + ${n} = ${p}`,v:`이를 곱하는 건 같은 수를 두 번 더하는 거야. ${ko(n)} 더하기 ${ko(n)}${jo(n)} ${ko(p)}.`})}
+  if(a===5||b===5){const n=a===5?b:a;if(n>1)t.push({d:`5단은 끝자리가 5, 0, 5, 0으로 바뀌어: ${range(1,n).map(k=>5*k).join(', ')}`,v:`오단은 끝자리가 오, 영, 오, 영으로 바뀌어. ${range(1,n).map(k=>ko(5*k)).join(', ')}.`})}
+  if((a===9||b===9)&&t.length<2){const n=a===9?b:a;if(n>1)t.push({d:`9단 비밀! ${n} × 10 = ${n*10}에서 ${n}${ul(n)} 빼면 돼: ${n*10} − ${n} = ${p}`,v:`구단 비밀! ${ko(n)} 곱하기 십은 ${ko(n*10)}. 여기서 ${ko(n)}${ul(n)} 빼면 ${ko(p)}야.`})}
+  if((a===4||a===6||a===8)&&b>2&&t.length<2){const h=a/2;t.push({d:`${a}단은 ${h}단의 두 배! ${h} × ${b} = ${h*b}, 두 번 더하면 ${h*b} + ${h*b} = ${p}`,v:`${ko(a)}단은 ${ko(h)}단의 두 배야. ${ko(h)} 곱하기 ${ko(b)}${JOSA[b]} ${ko(h*b)}. 두 번 더하면 ${ko(p)}.`})}
+  if(b<a&&b>=2&&t.length<2)t.push({d:`순서를 바꿔도 답이 같아! ${a} × ${b} = ${b} × ${a}`,v:`순서를 바꿔도 답이 같아. ${ko(b)} 곱하기 ${ko(a)}${JOSA[a]} 알고 있지?`});
+  if(b>1&&t.length<2)t.push({d:`아는 문제에서 출발해! ${a} × ${b-1} = ${a*(b-1)}, 여기에 ${a}${ul(a)} 더하면 ${p}`,v:`아는 문제에서 출발해 봐. ${ko(a)} 곱하기 ${ko(b-1)}${JOSA[b-1]} ${ko(a*(b-1))}. 여기에 ${ko(a)}${ul(a)} 더하면 ${ko(p)}.`});
+  return t.slice(0,2);
+}
+function explainV(a,b){return [`${ko(a)} 곱하기 ${ko(b)}${JOSA[b]} ${NA[a]} 개씩 ${NA[b]} 묶음이야.`,...tips(a,b).map(t=>t.v),`그래서 답은 ${ko(a*b)}! 구구단 노래로 외워 보자.`,chant(a,b)]}
+const HOME_DONE='오늘 미션 끝! 정말 멋졌어. 내일 또 만나자! 더 하고 싶으면 보너스 연습도 있어.';
+const HOME_ALL='모든 행성 친구를 구했어! 오늘은 헷갈리는 단을 골라서 특별 훈련을 하자.';
+const homeFirst=T=>`안녕! 나는 구구봇이야. 행성마다 갇힌 외계인 친구를 구구단으로 구해 줘! 첫 번째는 ${T}단 행성이야.`;
+const homeToday=T=>`오늘은 ${T}단 행성에 가는 날! ${NAME[T]}를 구하러 출발하자!`;
+const startLine=T=>`${T}단 행성으로 출발! 먼저 준비 운동부터 하자.`;
+function INTER(T,nx){
+  return nx==='learn'?{t:'몸이 다 풀렸어!',p:`이제 ${T}단 계단을 한 칸씩 올라가 보자. 그림을 보면 쉬워!`,m:'happy'}
+    :nx==='practice'?{t:'계단 꼭대기 도착!',p:'이번엔 순서를 섞어서 연습 비행을 할 거야.',m:'wow'}
+    :{t:'앗, 괴물이 나타났어!',p:`숫자를 먹는 괴물이 ${NAME[T]}를 가두고 있어. 정답 광선으로 물리치자! 2번까지는 틀려도 이길 수 있어.`,m:'boss'};
+}
+/* 음성 파일로 미리 만들어 두는 멘트 목록 */
+function catalog(){
+  const bot=new Set(),mon=new Set(),A=(s,x)=>(Array.isArray(x)?x:[x]).forEach(y=>y&&s.add(y));
+  [PRAISE,IDLE,Object.values(COMBO),Object.values(MIS),['마지막 문제!','좋은 아침!','안녕!','안녕, 저녁에도 왔구나!','오늘 미션은 벌써 끝냈어. 보너스 연습도 할 수 있어!','나는 구구봇이야. 외계인 친구들을 구하러 우주로 떠나자! 출발 버튼을 눌러 줘.',HOME_DONE,HOME_ALL,'아깝다! 괴물이 버텼어. 내일 다시 도전하면 꼭 이길 수 있어.','미션 완료! 잘했어!','보너스 연습 끝!','정답!','이제 정답을 써 볼까?','이제 정답을 골라 볼까?']].forEach(x=>A(bot,x));
+  Object.values(MON).forEach(x=>A(mon,x));
+  for(let n=1;n<=100;n++){A(bot,`벌써 ${n}일 연속 탐험이야!`);A(bot,`오늘로 ${n}일 연속 탐험이야!`)}
+  for(let n=0;n<=60;n++)A(bot,`별을 ${n}개나 모았어!`);
+  for(let n=1;n<=81;n++)A(bot,ko(n));
+  for(const T of ORDER){
+    A(bot,[startLine(T),`오늘도 ${T}단 행성으로 가 볼까?`,`오늘은 ${T}단 행성에 갈 차례야. 출발 버튼을 눌러 줘!`,homeFirst(T),homeToday(T),`${NAME[T]}를 구했어! 정말 멋져!`,`${T}단 행성은 내일 가자! 오늘 미션은 벌써 끝냈어.`,`${T}단 행성! 아래 출발하기 버튼을 눌러 줘.`]);
+    ['learn','practice','boss'].forEach(nx=>{const x=INTER(T,nx);A(bot,[x.t,x.p])});
+    for(const C of ORDER)A(bot,`${T}단 행성은 아직 잠겨 있어. ${C}단 친구부터 구해 줘!`);
+  }
+  for(let a=1;a<=9;a++)for(let b=1;b<=9;b++){A(bot,[askRead(a,b),chant(a,b),`모두 ${ko(a*b)}!`]);A(bot,hintV(a,b));A(bot,explainV(a,b))}
+  return {bot:[...bot],mon:[...mon]};
+}
+window.__catalog=catalog;window.__hash=hsh;
+
 /* ---------- 상태 ---------- */
 let view='home',S=null,R=null,modal=null,homeMsg='';
 function newSession(free,T,steps){
@@ -445,22 +583,24 @@ function startMission(){
   const warm=learned.length?weakFacts(5,learned):[[T,1],[T,2],[T,3]];
   const prac=shuffle(range(1,9)).map(b=>[T,b]);prac.push([T,2+Math.floor(Math.random()*8)]);
   const boss=learned.length?shuffle([...shuffle(range(1,9)).slice(0,6).map(b=>[T,b]),...weakFacts(4,learned)]):shuffle([...range(1,9).map(b=>[T,b]),[T,7]]);
+  preload([...PRAISE,...Object.values(MIS)]);
   newSession(false,T,[
     {k:'warm',short:'준비운동',qs:warm},
     {k:'learn',short:'계단',qs:range(1,9).map(b=>[T,b])},
     {k:'practice',short:'연습',qs:prac},
     {k:'boss',short:'괴물',qs:boss}
   ]);
-  say(`${T}단 행성으로 출발! 먼저 준비 운동부터 하자.`);
+  say(startLine(T));
 }
 function startFree(T){
   const learned=[...new Set([...P.cleared,curT()])];
   const qs=T?shuffle(range(1,9)).map(b=>[T,b]).concat([[T,3+Math.floor(Math.random()*7)]]):weakFacts(10,learned);
+  preload([...PRAISE,...Object.values(MIS)]);
   newSession(true,T,[{k:'practice',short:T?T+'단 복습':'보너스 연습',qs}]);
 }
 function prepQ(){
   const st=S.steps[S.step],[a,b]=st.qs[S.q];
-  S.input='';S.tries=0;S.showHint=false;S.lock=false;S.bad=[];S.ok=false;S.boom=false;S.ai='';
+  S.input='';S.tries=0;S.showHint=false;S.lock=false;S.bad=[];S.ok=false;S.boom=false;S.ai='';S.exp=false;S.cnt=0;S.counting=false;
   S.mood='happy';
   if(st.k==='boss'){if(S.q===0)S.hp=st.qs.length;S.choices=choicesFor(a,b);S.msg='정답 광선을 쏴라!';if(S.q===0)S.mon=pick(MON.start)}
   else if(st.k==='learn')S.msg=b===1?`${a}씩 1묶음이면 몇 개일까? 그림을 세어 봐!`:`${a}씩 ${b}묶음! 앞 계단보다 ${a}개 더 많아.`;
@@ -468,41 +608,71 @@ function prepQ(){
   else S.msg=pick(['순서가 섞였어! 잘 생각해 봐.','이번 문제는?','할 수 있어!','천천히 해도 괜찮아.']);
   const last=S.q===st.qs.length-1&&st.k!=='learn';
   if(last)S.msg='마지막 문제야! '+S.msg;
+  S.voice=[...(last?['마지막 문제!']:[]),askRead(a,b)];
+  preload([askRead(a,b),chant(a,b),...hintV(a,b)]);
   const me=S,qi=S.q,si=S.step;
-  const live=()=>view==='play'&&S===me&&S.q===qi&&S.step===si&&!S.inter&&!S.modal;
-  setTimeout(()=>{if(!live())return;if(st.k==='boss'&&qi===0){say(S.mon,{mon:true});say(askRead(a,b),{queue:true})}else say((last?'마지막 문제! ':'')+askRead(a,b),{queue:qi===0||st.k==='boss'})},350);
+  const live=()=>view==='play'&&S===me&&S.q===qi&&S.step===si&&!S.inter&&!S.modal&&!S.exp;
+  setTimeout(()=>{if(!live())return;if(st.k==='boss'&&qi===0){say(S.mon,{mon:true});say(S.voice,{queue:true})}else say(S.voice,{queue:qi===0||st.k==='boss'})},350);
   clearTimeout(idleT);
-  idleT=setTimeout(()=>{if(!live()||S.ok||S.tries>0||S.input!=='')return;S.showHint=true;S.mood='think';S.msg=pick(IDLE);render();say(S.msg)},15000);
+  idleT=setTimeout(()=>{if(!live()||S.ok||S.tries>0||S.input!==''||S.counting)return;S.showHint=true;S.mood='think';S.msg=pick(IDLE);S.voice=[S.msg];render();say(S.msg)},15000);
 }
 function cur(){const st=S.steps[S.step],q=st.qs[Math.min(S.q,st.qs.length-1)];return {st,a:q[0],b:q[1]}}
 function submit(v){
-  if(S.lock||S.inter||S.modal)return;
-  const {st,a,b}=cur();
+  if(S.lock||S.inter||S.modal||S.exp)return;
+  const {st,a,b}=cur(),boss=st.k==='boss';
   if(v===undefined){if(S.input==='')return;v=+S.input}
   if(v===a*b){
-    S.lock=true;S.ok=true;
+    S.lock=true;S.ok=true;S.counting=false;
     if(S.tries===0){mark(a,b,true);S.earned++;P.stars++}
-    if(st.k==='boss'){S.hp--;S.boom=true}
+    if(boss){S.hp--;S.boom=true}
     S.combo=S.tries===0?S.combo+1:0;
-    const extra=COMBO[S.combo]?' '+COMBO[S.combo]:'',pr=pick(PRAISE);
-    if(st.k==='boss')S.mon=S.hp<=0?pick(MON.defeat):pick(S.hp<=2?MON.low:S.hp<=6?MON.mid:MON.hi);
-    S.input=String(v);S.mood='wow';S.msg=pr+' '+chant(a,b)+extra;
+    const extra=COMBO[S.combo]||'',pr=pick(PRAISE);
+    if(boss)S.mon=S.hp<=0?pick(MON.defeat):pick(S.hp<=2?MON.low:S.hp<=6?MON.mid:MON.hi);
+    S.input=String(v);S.mood='wow';S.msg=pr+' '+chant(a,b)+(extra?' '+extra:'');
+    S.voice=[pr,chant(a,b),extra];
     clearTimeout(idleT);
-    beep('ok');say(pr+' '+chant(a,b)+extra);if(st.k==='boss'&&S.hp>0)say(S.mon,{mon:true,queue:true});save();render();
-    setTimeout(next,(st.k==='boss'&&S.hp>0)||extra?2800:1600);
+    beep('ok');say(S.voice);if(boss&&S.hp>0)say(S.mon,{mon:true,queue:true});save();render();
+    setTimeout(next,(boss&&S.hp>0)||extra?2900:1800);
   }else{
     S.combo=0;
-    if(S.tries===0){mark(a,b,false);S.wrongs.push(a+'×'+b);if(st.k==='boss')S.bossMiss++;save()}
-    if(st.k==='boss')S.mon=pick(MON.laugh);
-    S.tries++;S.input='';S.showHint=true;S.mood='think';
-    if(st.k==='boss')S.bad.push(v);
-    const seq=range(1,b-1).map(k=>a*k).join(', ');
-    S.msg=S.tries>=2?`정답은 ${a*b}야. "${chant(a,b)}" 같이 읽고 ${st.k==='boss'?'골라':'써'} 보자!`
-      :b>1?`괜찮아! ${a}씩 ${b}번 뛰어 세어 봐. ${seq}, 그다음은?`:`괜찮아! ${a}${JOSA[a]==='은'?'이':'가'} 1묶음이면 그대로 ${a}개야.`;
+    if(S.tries===0){mark(a,b,false);S.wrongs.push(a+'×'+b);if(boss)S.bossMiss++;save()}
+    if(boss){S.mon=pick(MON.laugh);S.bad.push(v)}
+    S.tries++;S.input='';S.showHint=true;S.mood='think';S.counting=false;S.cnt=0;
     beep('bad');
-    if(st.k==='boss'){say(S.mon,{mon:true});say(S.msg,{queue:true})}else say(S.msg);
+    if(S.tries===1){
+      const mt=MIS[misType(a,b,v)];
+      S.msg=mt+' '+hintD(a,b);S.voice=[mt,...hintV(a,b)];
+      if(boss){say(S.mon,{mon:true});say(S.voice,{queue:true})}else say(S.voice);
+    }else{
+      S.msg=`정답은 ${a*b}! 설명을 보고 ${boss?'골라':'써'} 보자.`;S.voice=null;
+      openExp(boss);
+    }
     render();
   }
+}
+function openExp(mon){
+  const {a,b}=cur();
+  S.exp=true;S.cnt=0;S.counting=false;clearTimeout(idleT);
+  if(mon){say(S.mon,{mon:true});say(explainV(a,b),{queue:true})}else say(explainV(a,b));
+}
+function closeExp(){
+  const boss=S.steps[S.step].k==='boss';
+  S.exp=false;S.counting=false;S.cnt=0;stopVoice();
+  S.msg=boss?'이제 정답을 골라 볼까?':'이제 정답을 써 볼까?';S.voice=[S.msg];S.mood='happy';
+  say(S.msg);
+}
+function countRun(){
+  if(!S||S.counting||S.ok)return;
+  const {a,b}=cur(),me=S,qi=S.q;
+  S.counting=true;S.cnt=0;S.showHint=true;stopVoice();clearTimeout(idleT);
+  const ok=()=>S===me&&S.q===qi&&S.counting;
+  const step=()=>{
+    if(!ok())return;
+    S.cnt++;render();say(ko(a*S.cnt));
+    if(S.cnt<b)setTimeout(step,1100);
+    else setTimeout(()=>{if(!ok())return;S.counting=false;say(`모두 ${ko(a*b)}!`,{queue:true});render()},800);
+  };
+  render();setTimeout(step,300);
 }
 function next(){
   if(view!=='play'||!S)return;
@@ -510,11 +680,8 @@ function next(){
   S.q++;
   if(S.q<st.qs.length){prepQ();render();return}
   if(S.step>=S.steps.length-1){finish();return}
-  const T=S.T,nx=S.steps[S.step+1].k;
-  S.inter=nx==='learn'?{t:'몸이 다 풀렸어!',p:`이제 ${T}단 계단을 한 칸씩 올라가 보자. 그림을 보면 쉬워!`,m:'happy'}
-    :nx==='practice'?{t:'계단 꼭대기 도착!',p:'이번엔 순서를 섞어서 연습 비행을 할 거야.',m:'wow'}
-    :{t:'앗, 괴물이 나타났어!',p:`숫자를 먹는 괴물이 ${NAME[T]}를 가두고 있어. 정답 광선으로 물리치자! 2번까지는 틀려도 이길 수 있어.`,m:'boss'};
-  say(S.inter.t+' '+S.inter.p);
+  S.inter=INTER(S.T,S.steps[S.step+1].k);
+  say([S.inter.t,S.inter.p]);
   render();
 }
 function contStep(){S.inter=null;S.step++;S.q=0;prepQ();render()}
@@ -531,8 +698,9 @@ function finish(){
   save();beep('win');
   R={pass,sticker,earned:S.earned,free:S.free,T:S.T,wrongs:S.wrongs,letter:null,story:null,sin:'',sres:null};
   view='done';S=null;render();
-  const line=(sticker?`${NAME[sticker]}를 구했어! 정말 멋져!`:pass===false?'아깝다! 괴물이 버텼어. 내일 다시 도전하면 꼭 이길 수 있어.':R.free?'보너스 연습 끝! 별을 '+R.earned+'개나 모았어!':'미션 완료! 잘했어!')+(R.free?'':` 오늘로 ${P.streak}일 연속 탐험이야!`);
-  if(pass===true){say(pick(MON.defeat),{mon:true});say(line,{queue:true})}else say(line);
+  const parts=sticker?[`${NAME[sticker]}를 구했어! 정말 멋져!`]:pass===false?['아깝다! 괴물이 버텼어. 내일 다시 도전하면 꼭 이길 수 있어.']:R.free?['보너스 연습 끝!',`별을 ${R.earned}개나 모았어!`]:['미션 완료! 잘했어!'];
+  if(!R.free)parts.push(`오늘로 ${P.streak}일 연속 탐험이야!`);
+  if(pass===true){say(pick(MON.defeat),{mon:true});say(parts,{queue:true})}else say(parts);
   loadLetter();
 }
 function localLetter(){
@@ -565,10 +733,7 @@ async function loadStory(){
 function chips(){return `<span class="chip">${star(26)} ${P.stars}</span><span class="chip">${fire(26)} ${P.streak}일</span>`}
 function homeV(){
   const t=today(),done=!!P.days[t],T=curT(),all=P.cleared.length>=9,first=!Object.keys(P.days).length;
-  const msg=homeMsg||(done?'오늘 미션 끝! 정말 멋졌어. 내일 또 만나자! 더 하고 싶으면 보너스 연습도 있어.'
-    :all?'모든 행성 친구를 구했어! 오늘은 헷갈리는 단을 골라서 특별 훈련을 하자.'
-    :first?`안녕! 나는 구구봇이야. 행성마다 갇힌 외계인 친구를 구구단으로 구해 줘! 첫 번째는 ${T}단 행성이야.`
-    :`오늘은 ${T}단 행성에 가는 날! ${NAME[T]}를 구하러 출발하자!`);
+  const msg=homeMsg||(done?HOME_DONE:all?HOME_ALL:first?homeFirst(T):homeToday(T));
   const week=range(-6,0).map(k=>{const d=dayOff(t,k),[y,m,dd]=d.split('-').map(Number),w=new Date(y,m-1,dd).getDay();return `<div class="${k===0?'td':''}"><b class="${P.days[d]?'on':''}">${P.days[d]?star(24,'#2b2100'):''}</b>${k===0?'오늘':WK[w]}</div>`}).join('');
   const learned=P.cleared.filter(x=>x!==T).length;
   const mis=[[COL[2],'준비 운동',learned?'복습 5문제':'몸 풀기 3문제'],[COL[T],`${T}단 계단 오르기`,'그림과 함께 9계단'],[COL[4],'연습 비행','섞어서 10문제'],['#ff8a3d','괴물 대결','2번까지 틀려도 승리']];
@@ -586,22 +751,23 @@ function homeV(){
 }
 function playV(){
   const {st,a,b}=cur(),boss=st.k==='boss';
+  const help=S.tries>0&&!S.ok?`<div class="help"><button class="btn alt sm" data-act="count">같이 세어 보기</button><button class="btn mint sm" data-act="exp">설명 보기</button>${AI&&!S.ai&&!boss?'<button class="btn alt sm" data-act="aihint">구구봇 힌트</button>':''}</div>`:'';
   const pills=S.steps.map((s,i)=>`<span class="sp ${i<S.step?'d':i===S.step?'c':''}">${s.short}</span>`).join('');
   const qd=`<div class="qd" aria-label="${S.q+1}번째 문제">${st.qs.map((_,i)=>`<i class="${i<S.q?'d':i===S.q?'c':''}"></i>`).join('')}</div>`;
   const prob=`<div class="prob ${S.ok?'okk':''}"><span>${a}</span><span>×</span><span>${b}</span><span>=</span><span class="ans ${S.input?'':'empty'}">${S.input||'?'}</span></div>`;
   let stage='';
   if(boss){
     stage=`<div class="boss ${S.boom?'hit':''} ${S.showHint&&!S.ok?'sm':''}">${S.mon?`<div class="mbub">${esc(S.mon)}</div>`:''}${monster()}<div class="hp" aria-label="괴물 체력 ${S.hp}"><i style="width:${S.hp/st.qs.length*100}%"></i></div></div>
-${S.boom?'<div class="boom">펑!</div>':''}${prob}<p class="msg">${esc(S.msg)}</p>${S.showHint&&!S.ok?groups(a,b,false):qd}`;
+${S.boom?'<div class="boom">펑!</div>':''}${prob}<p class="msg">${esc(S.msg)}</p>${S.showHint&&!S.ok?groups(a,b,false,S.cnt):qd}`;
   }else{
     const lad=st.k==='learn'?`<div class="lad">${range(1,9).map(k=>`<span class="${k<b||(k===b&&S.ok)?'d':k===b?'c':''}" style="height:calc(24px + ${k} * min(7px,.75vh))">${k<b||(k===b&&S.ok)?a*k:k===b?'?':''}</span>`).join('')}</div>`:'';
     stage=`<div class="talk">${bot(78,S.mood)}<button class="bubble" data-act="sayMsg">${esc(S.msg)}</button></div>
-${prob}${(st.k==='learn'||S.showHint)?groups(a,b,S.ok):''}${lad}
-${S.ai?`<p class="msg">${esc(S.ai)}</p>`:''}${S.tries>0&&AI&&!S.ok&&!S.ai?'<button class="btn alt sm" data-act="aihint">구구봇한테 힌트 더 듣기</button>':''}${qd}`;
+${prob}${(st.k==='learn'||S.showHint)?groups(a,b,S.ok,S.cnt):''}${lad}
+${S.ai?`<p class="msg">${esc(S.ai)}</p>`:''}${qd}`;
   }
-  const pad=boss?`<section class="pad ch">${S.choices.map(c=>`<button data-act="choose" data-v="${c}" class="${S.bad.includes(c)?'x':''}" ${S.bad.includes(c)?'disabled':''}>${c}</button>`).join('')}</section>`
-    :`<section class="pad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-act="key" data-v="${n}">${n}</button>`).join('')}<button class="del" data-act="key" data-v="del">지우기</button><button data-act="key" data-v="0">0</button><button class="ok" data-act="key" data-v="ok">확인</button></section>`;
-  let ov='';
+  const pad=boss?`<section class="pad ch">${help}${S.choices.map(c=>`<button data-act="choose" data-v="${c}" class="${S.bad.includes(c)?'x':''}" ${S.bad.includes(c)?'disabled':''}>${c}</button>`).join('')}</section>`
+    :`<section class="pad">${help}${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-act="key" data-v="${n}">${n}</button>`).join('')}<button class="del" data-act="key" data-v="del">지우기</button><button data-act="key" data-v="0">0</button><button class="ok" data-act="key" data-v="ok">확인</button></section>`;
+  let ov=S.exp?expV():'';
   if(S.inter)ov=`<div class="ov"><div class="card">${S.inter.m==='boss'?monster():bot(120,S.inter.m)}<h2>${esc(S.inter.t)}</h2><p>${esc(S.inter.p)}</p><button class="btn" data-act="cont">좋아, 가자!</button></div></div>`;
   if(S.modal)ov=`<div class="ov"><div class="card">${bot(110,'think')}<h2>여기서 그만할까?</h2><p>모은 별은 저장돼. 오늘 미션은 다음에 처음부터 다시 해야 해.</p><div class="go" style="width:100%"><button class="btn" data-act="closeModal">계속할래</button><button class="btn alt" data-act="quit">그만하기</button></div></div></div>`;
   return `<header class="top"><button class="ib" data-act="exit">그만</button><div class="sps">${pills}</div>${S.combo>=3?`<span class="chip">${fire(24)} ${S.combo}콤보</span>`:''}${musBtn()}<span class="chip">${star(26)} +${S.earned}</span></header>
@@ -627,6 +793,7 @@ ${right?'':`<div class="pad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-act="ske
 <main class="page">
 <section class="hero">${hero}<div class="big"><div><b>+${r.earned}</b>오늘 모은 별</div><div><b>${P.streak}일</b>연속 탐험</div><div><b>${P.cleared.length}/9</b>구한 친구</div></div></section>
 <div class="cols">
+${r.wrongs.length?`<section class="box"><h3>오늘 헷갈린 문제</h3><p class="msg" style="text-align:left;font-size:18px">누르면 구구단 노래로 읽어 줘. 내일 준비 운동에 다시 나와!</p><div class="opts">${[...new Set(r.wrongs)].map(w=>{const [x,y]=w.split('×').map(Number);return `<button class="ib" data-act="sayChant" data-v="${x}x${y}">${x} × ${y} = ${x*y}</button>`}).join('')}</div></section>`:''}
 <section class="box"><h3>구구봇의 편지</h3><div class="letter">${r.letter?esc(r.letter):'구구봇이 편지를 쓰는 중…'}</div>${r.letter?'<button class="btn alt sm" data-act="readLetter">편지 읽어 줘</button>':''}</section>
 <section class="box"><h3>보너스 이야기 문제</h3>${story}</section>
 </div>
@@ -685,9 +852,14 @@ const ACT={
     render();say(homeMsg);
   },
   sayHome(){say(app.querySelector('.bubble').textContent)},
-  sayMsg(){say(S.msg)},
+  sayMsg(){say(S.voice||S.msg)},
+  count(){countRun()},
+  exp(){if(S&&!S.exp){openExp(false);render()}},
+  readExp(){const {a,b}=cur();S.counting=false;say(explainV(a,b));render()},
+  closeExp(){closeExp();render()},
+  sayChant(v){const [x,y]=v.split('x').map(Number);say(chant(x,y))},
   key(v){
-    if(!S||S.lock||S.inter||S.modal)return;
+    if(!S||S.lock||S.inter||S.modal||S.exp)return;
     if(v==='ok'){submit();return}
     if(v==='del')S.input=S.input.slice(0,-1);
     else if(S.input.length<2)S.input=(S.input+v).replace(/^0+(?=\d)/,'');
@@ -697,7 +869,7 @@ const ACT={
   cont(){contStep()},
   exit(){S.modal=true;render()},
   closeModal(){if(S)S.modal=null;modal=null;render()},
-  quit(){S=null;view='home';homeMsg='';render()},
+  quit(){stopVoice();S=null;view='home';homeMsg='';render()},
   async aihint(){
     const {a,b}=cur(),me=S;
     S.ai='구구봇이 생각하는 중…';render();
@@ -716,7 +888,7 @@ const ACT={
     const r=R;if(!r||!r.story||r.story.loading||r.sres==='ok')return;
     if(v==='ok'){
       if(!r.sin)return;
-      if(+r.sin===r.story.a*r.story.b){r.sres='ok';P.stars++;save();beep('ok');say('정답! '+chant(r.story.a,r.story.b))}
+      if(+r.sin===r.story.a*r.story.b){r.sres='ok';P.stars++;save();beep('ok');say(['정답!',chant(r.story.a,r.story.b)])}
       else{r.sres='no';r.sin='';beep('bad')}
     }else if(v==='del')r.sin=r.sin.slice(0,-1);
     else if(r.sin.length<2)r.sin=(r.sin+v).replace(/^0+(?=\d)/,'');
@@ -736,7 +908,7 @@ app.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-act]')){e.preventDefault();ACT.planet(e.target.dataset.v)}
 });
 document.addEventListener('keydown',e=>{
-  if(view==='play'&&S&&!S.inter&&!S.modal&&S.steps[S.step].k!=='boss'){
+  if(view==='play'&&S&&!S.inter&&!S.modal&&!S.exp&&S.steps[S.step].k!=='boss'){
     if(/^\d$/.test(e.key))ACT.key(e.key);
     else if(e.key==='Backspace')ACT.key('del');
     else if(e.key==='Enter'){e.preventDefault();ACT.key('ok')}
