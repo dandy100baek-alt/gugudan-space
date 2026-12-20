@@ -82,6 +82,9 @@ h1,h2,h3,p{margin:0;font-weight:400}
 .boss{display:flex;flex-direction:column;align-items:center;gap:8px}
 .mon{width:clamp(100px,min(22vw,22vh),220px);height:auto}
 .hit .mon{animation:shake .45s}
+.boss.sm .mon{width:clamp(70px,min(13vw,12vh),140px)}
+.mbub{background:#ff8a3d;color:#2b0f00;border-radius:20px;padding:6px 16px;font-size:clamp(17px,2.4vh,24px);position:relative;text-align:center;max-width:90%}
+.mbub::after{content:'';position:absolute;left:50%;bottom:-10px;transform:translateX(-50%);border:10px solid transparent;border-bottom:0;border-top-color:#ff8a3d}
 .hp{width:min(380px,80vw);height:24px;background:#0007;border-radius:999px;overflow:hidden;border:3px solid #ffffff22}
 .hp i{display:block;height:100%;background:var(--cor);transition:width .45s}
 .boom{position:absolute;top:18%;font-size:64px;color:var(--sun);animation:pop .5s both;pointer-events:none}
@@ -143,6 +146,16 @@ const ORDER=[1,2,5,3,4,6,7,8,9];
 const COL={1:'#ff9f43',2:'#4dabf7',3:'#ff6b6b',4:'#5ee6c4',5:'#ffd84d',6:'#f783ac',7:'#8ce99a',8:'#b197fc',9:'#ffc078'};
 const NAME={1:'반짝이',2:'두근이',3:'세모',4:'네모',5:'오뚝이',6:'육각이',7:'칠칠이',8:'팔랑이',9:'구름이'};
 const PRAISE=['딩동댕!','우와, 정답!','최고야!','척척박사!','완벽해!','짱이야!','대단해!'];
+const MON={start:['크하하! 숫자는 내가 다 먹어 버릴 거다!','나를 이길 수 있을까? 크크크!','구구단 따위 하나도 안 무섭다!'],
+  idle:['이번 문제는 어렵지롱!','과연 맞힐 수 있을까?','받아라, 숫자 폭탄!','크르릉… 이번엔 못 맞힐걸?','내 배 속엔 숫자가 가득하다!'],
+  hi:['으윽! 제법인걸?','앗 따가워! 운이 좋았군!','흥, 아직 멀쩡하다!'],
+  mid:['아야야! 내 숫자가 줄어든다!','이럴 수가! 너무 잘하잖아!','으으, 머리가 어질어질해!'],
+  low:['안 돼! 조금만 봐줘!','헉헉… 거의 다 당했어!','살려 줘! 한 방만 더 맞으면 끝이야!'],
+  laugh:['크크크, 틀렸지롱!','하하! 그 숫자는 내가 먹어 버렸다!','메롱! 다시 해 봐라!'],
+  defeat:['으아아, 졌다! 친구를 돌려줄게!','말도 안 돼! 너 구구단 박사였구나!']};
+const COMBO={3:'세 문제 연속 정답! 콤보 시작!',5:'다섯 문제 연속! 불꽃 콤보야!',7:'일곱 문제 연속! 엄청나!',10:'열 문제 연속! 너 혹시 구구단 천재야?'};
+const IDLE=['천천히 생각해도 괜찮아. 그림을 보면서 세어 볼까?','어려우면 그림 힌트를 봐! 하나씩 뛰어 세면 돼.','잘 모르겠으면 아는 것부터 떠올려 봐. 할 수 있어!'];
+let idleT=null;
 const DN=['','일','이','삼','사','오','육','칠','팔','구'];
 const JOSA={1:'은',2:'는',3:'은',4:'는',5:'는',6:'은',7:'은',8:'은',9:'는'};
 const WK='일월화수목금토';
@@ -249,13 +262,14 @@ function syncMusic(){
   const boss=view==='play'&&S&&((S.steps[S.step].k==='boss'&&!S.inter)||(S.inter&&S.inter.m==='boss'));
   setTrack(boss?'boss':view==='play'&&S?'play':'home');
 }
-function duck(n){
+function duck(n,q){
   if(!AC||!mus.bus||!mus.track)return;
-  const s=Math.min(9,0.9+n*0.13),g=mus.bus.gain,now=AC.currentTime;
-  ramp(MV*0.12,0,0.2);g.setValueAtTime(MV*0.12,now+s);g.exponentialRampToValueAtTime(MV,now+s+0.6);
+  const now=AC.currentTime,end=(q?Math.max(now,mus.du||0):now)+Math.min(9,0.9+n*0.14),g=mus.bus.gain;
+  mus.du=end;ramp(MV*0.12,0,0.2);g.setValueAtTime(MV*0.12,end);g.exponentialRampToValueAtTime(MV,end+0.6);
 }
-function unlock(){
+function unlock(ev){
   const ac=ensureAC();if(!ac)return;
+  if(!unlocked){try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;window.speechSynthesis.speak(u)}catch(e){}if(view==='home'&&ev&&ev.target&&!ev.target.closest('[data-act]'))setTimeout(()=>say(greet()),400)}
   try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
   if(!unlocked){unlocked=true;try{const b=ac.createBuffer(1,1,22050),s=ac.createBufferSource();s.buffer=b;s.connect(ac.destination);s.start(0)}catch(e){}}
   Promise.resolve(ac.resume&&ac.resume()).then(syncMusic).catch(()=>{});
@@ -274,12 +288,21 @@ function beep(type){
   }catch(e){}
 }
 let TTS=null,AI=null;
-function webSay(t){try{const s=window.speechSynthesis;if(!s)return;s.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';u.rate=0.95;s.speak(u)}catch(e){}}
-function say(text){
+let koVoice=null;
+function webSay(t,o){try{const s=window.speechSynthesis;if(!s)return;if(!o.queue)s.cancel();if(!koVoice)koVoice=(s.getVoices()||[]).find(v=>/^ko/i.test(v.lang))||null;const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';if(koVoice)u.voice=koVoice;u.rate=o.mon?0.9:0.97;u.pitch=o.mon?0.5:1.15;s.speak(u)}catch(e){}}
+function say(text,o){
+  o=o||{};
   if(!P.voice||!text)return;
-  duck(text.length);
-  if(TTS){TTS.speak(text,{language:'ko',voice:'airy'}).catch(e=>{if(e&&e.code==='not_granted'){TTS=null;webSay(text)}});return}
-  webSay(text);
+  duck(text.length,o.queue);
+  if(TTS){const line={text,language:'ko',voice:o.mon?'rounded':'airy'};(o.queue&&TTS.add?TTS.add([line]):TTS.speak(text,line)).catch(e=>{if(e&&e.code==='not_granted'){TTS=null;webSay(text,o)}});return}
+  webSay(text,o);
+}
+function greet(){
+  const h=new Date().getHours(),t=today(),hi=h<12?'좋은 아침!':h<18?'안녕!':'안녕, 저녁에도 왔구나!';
+  if(P.days[t])return hi+' 오늘 미션은 벌써 끝냈어. 보너스 연습도 할 수 있어!';
+  if(P.streak>0&&P.lastDay===dayOff(t,-1))return `${hi} 벌써 ${P.streak}일 연속 탐험이야! 오늘도 ${curT()}단 행성으로 가 볼까?`;
+  if(!Object.keys(P.days).length)return `${hi} 나는 구구봇이야. 외계인 친구들을 구하러 우주로 떠나자! 출발 버튼을 눌러 줘.`;
+  return `${hi} 오늘은 ${curT()}단 행성에 갈 차례야. 출발 버튼을 눌러 줘!`;
 }
 async function ask(prompt){
   if(!AI)return null;
@@ -414,7 +437,7 @@ function choicesFor(a,b){
 /* ---------- 상태 ---------- */
 let view='home',S=null,R=null,modal=null,homeMsg='';
 function newSession(free,T,steps){
-  S={free,T,steps,step:0,q:0,input:'',tries:0,earned:0,bossMiss:0,hp:0,msg:'',mood:'happy',showHint:false,lock:false,choices:null,bad:[],inter:null,modal:null,wrongs:[],ai:''};
+  S={free,T,steps,step:0,q:0,input:'',tries:0,earned:0,bossMiss:0,hp:0,msg:'',mood:'happy',showHint:false,lock:false,choices:null,bad:[],inter:null,modal:null,wrongs:[],ai:'',combo:0,mon:''};
   view='play';prepQ();render();
 }
 function startMission(){
@@ -439,11 +462,17 @@ function prepQ(){
   const st=S.steps[S.step],[a,b]=st.qs[S.q];
   S.input='';S.tries=0;S.showHint=false;S.lock=false;S.bad=[];S.ok=false;S.boom=false;S.ai='';
   S.mood='happy';
-  if(st.k==='boss'){if(S.q===0)S.hp=st.qs.length;S.choices=choicesFor(a,b);S.msg='정답 광선을 쏴라!'}
+  if(st.k==='boss'){if(S.q===0)S.hp=st.qs.length;S.choices=choicesFor(a,b);S.msg='정답 광선을 쏴라!';if(S.q===0)S.mon=pick(MON.start)}
   else if(st.k==='learn')S.msg=b===1?`${a}씩 1묶음이면 몇 개일까? 그림을 세어 봐!`:`${a}씩 ${b}묶음! 앞 계단보다 ${a}개 더 많아.`;
   else if(st.k==='warm')S.msg=`준비 운동! ${a} × ${b}는 얼마일까?`;
   else S.msg=pick(['순서가 섞였어! 잘 생각해 봐.','이번 문제는?','할 수 있어!','천천히 해도 괜찮아.']);
-  setTimeout(()=>{if(view==='play'&&S&&!S.inter)say(askRead(a,b))},350);
+  const last=S.q===st.qs.length-1&&st.k!=='learn';
+  if(last)S.msg='마지막 문제야! '+S.msg;
+  const me=S,qi=S.q,si=S.step;
+  const live=()=>view==='play'&&S===me&&S.q===qi&&S.step===si&&!S.inter&&!S.modal;
+  setTimeout(()=>{if(!live())return;if(st.k==='boss'&&qi===0){say(S.mon,{mon:true});say(askRead(a,b),{queue:true})}else say((last?'마지막 문제! ':'')+askRead(a,b),{queue:qi===0||st.k==='boss'})},350);
+  clearTimeout(idleT);
+  idleT=setTimeout(()=>{if(!live()||S.ok||S.tries>0||S.input!=='')return;S.showHint=true;S.mood='think';S.msg=pick(IDLE);render();say(S.msg)},15000);
 }
 function cur(){const st=S.steps[S.step],q=st.qs[Math.min(S.q,st.qs.length-1)];return {st,a:q[0],b:q[1]}}
 function submit(v){
@@ -454,17 +483,25 @@ function submit(v){
     S.lock=true;S.ok=true;
     if(S.tries===0){mark(a,b,true);S.earned++;P.stars++}
     if(st.k==='boss'){S.hp--;S.boom=true}
-    S.input=String(v);S.mood='wow';S.msg=pick(PRAISE)+' '+chant(a,b);
-    beep('ok');say(chant(a,b));save();render();
-    setTimeout(next,st.k==='boss'?1300:1500);
+    S.combo=S.tries===0?S.combo+1:0;
+    const extra=COMBO[S.combo]?' '+COMBO[S.combo]:'',pr=pick(PRAISE);
+    if(st.k==='boss')S.mon=S.hp<=0?pick(MON.defeat):pick(S.hp<=2?MON.low:S.hp<=6?MON.mid:MON.hi);
+    S.input=String(v);S.mood='wow';S.msg=pr+' '+chant(a,b)+extra;
+    clearTimeout(idleT);
+    beep('ok');say(pr+' '+chant(a,b)+extra);if(st.k==='boss'&&S.hp>0)say(S.mon,{mon:true,queue:true});save();render();
+    setTimeout(next,(st.k==='boss'&&S.hp>0)||extra?2800:1600);
   }else{
+    S.combo=0;
     if(S.tries===0){mark(a,b,false);S.wrongs.push(a+'×'+b);if(st.k==='boss')S.bossMiss++;save()}
+    if(st.k==='boss')S.mon=pick(MON.laugh);
     S.tries++;S.input='';S.showHint=true;S.mood='think';
     if(st.k==='boss')S.bad.push(v);
     const seq=range(1,b-1).map(k=>a*k).join(', ');
     S.msg=S.tries>=2?`정답은 ${a*b}야. "${chant(a,b)}" 같이 읽고 ${st.k==='boss'?'골라':'써'} 보자!`
       :b>1?`괜찮아! ${a}씩 ${b}번 뛰어 세어 봐. ${seq}, 그다음은?`:`괜찮아! ${a}${JOSA[a]==='은'?'이':'가'} 1묶음이면 그대로 ${a}개야.`;
-    beep('bad');say(S.msg.replace(/[×]/g,' 곱하기 '));render();
+    beep('bad');
+    if(st.k==='boss'){say(S.mon,{mon:true});say(S.msg,{queue:true})}else say(S.msg);
+    render();
   }
 }
 function next(){
@@ -494,7 +531,8 @@ function finish(){
   save();beep('win');
   R={pass,sticker,earned:S.earned,free:S.free,T:S.T,wrongs:S.wrongs,letter:null,story:null,sin:'',sres:null};
   view='done';S=null;render();
-  say(sticker?`${NAME[sticker]}를 구했어! 정말 멋져!`:pass===false?'아깝다! 내일 다시 도전하면 꼭 이길 수 있어.':'미션 완료! 잘했어!');
+  const line=(sticker?`${NAME[sticker]}를 구했어! 정말 멋져!`:pass===false?'아깝다! 괴물이 버텼어. 내일 다시 도전하면 꼭 이길 수 있어.':R.free?'보너스 연습 끝! 별을 '+R.earned+'개나 모았어!':'미션 완료! 잘했어!')+(R.free?'':` 오늘로 ${P.streak}일 연속 탐험이야!`);
+  if(pass===true){say(pick(MON.defeat),{mon:true});say(line,{queue:true})}else say(line);
   loadLetter();
 }
 function localLetter(){
@@ -553,8 +591,8 @@ function playV(){
   const prob=`<div class="prob ${S.ok?'okk':''}"><span>${a}</span><span>×</span><span>${b}</span><span>=</span><span class="ans ${S.input?'':'empty'}">${S.input||'?'}</span></div>`;
   let stage='';
   if(boss){
-    stage=`<div class="boss ${S.boom?'hit':''}">${monster()}<div class="hp" aria-label="괴물 체력 ${S.hp}"><i style="width:${S.hp/st.qs.length*100}%"></i></div></div>
-${S.boom?'<div class="boom">펑!</div>':''}${prob}<p class="msg">${esc(S.msg)}</p>${S.showHint&&!S.ok?groups(a,b,false):''}${qd}`;
+    stage=`<div class="boss ${S.boom?'hit':''} ${S.showHint&&!S.ok?'sm':''}">${S.mon?`<div class="mbub">${esc(S.mon)}</div>`:''}${monster()}<div class="hp" aria-label="괴물 체력 ${S.hp}"><i style="width:${S.hp/st.qs.length*100}%"></i></div></div>
+${S.boom?'<div class="boom">펑!</div>':''}${prob}<p class="msg">${esc(S.msg)}</p>${S.showHint&&!S.ok?groups(a,b,false):qd}`;
   }else{
     const lad=st.k==='learn'?`<div class="lad">${range(1,9).map(k=>`<span class="${k<b||(k===b&&S.ok)?'d':k===b?'c':''}" style="height:calc(24px + ${k} * min(7px,.75vh))">${k<b||(k===b&&S.ok)?a*k:k===b?'?':''}</span>`).join('')}</div>`:'';
     stage=`<div class="talk">${bot(78,S.mood)}<button class="bubble" data-act="sayMsg">${esc(S.msg)}</button></div>
@@ -566,7 +604,7 @@ ${S.ai?`<p class="msg">${esc(S.ai)}</p>`:''}${S.tries>0&&AI&&!S.ok&&!S.ai?'<butt
   let ov='';
   if(S.inter)ov=`<div class="ov"><div class="card">${S.inter.m==='boss'?monster():bot(120,S.inter.m)}<h2>${esc(S.inter.t)}</h2><p>${esc(S.inter.p)}</p><button class="btn" data-act="cont">좋아, 가자!</button></div></div>`;
   if(S.modal)ov=`<div class="ov"><div class="card">${bot(110,'think')}<h2>여기서 그만할까?</h2><p>모은 별은 저장돼. 오늘 미션은 다음에 처음부터 다시 해야 해.</p><div class="go" style="width:100%"><button class="btn" data-act="closeModal">계속할래</button><button class="btn alt" data-act="quit">그만하기</button></div></div></div>`;
-  return `<header class="top"><button class="ib" data-act="exit">그만</button><div class="sps">${pills}</div>${musBtn()}<span class="chip">${star(26)} +${S.earned}</span></header>
+  return `<header class="top"><button class="ib" data-act="exit">그만</button><div class="sps">${pills}</div>${S.combo>=3?`<span class="chip">${fire(24)} ${S.combo}콤보</span>`:''}${musBtn()}<span class="chip">${star(26)} +${S.earned}</span></header>
 <main class="play"><section class="stage">${stage}</section>${pad}</main>${ov}`;
 }
 function doneV(){
